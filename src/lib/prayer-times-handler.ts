@@ -33,7 +33,13 @@ import {
 } from '@/lib/config';
 
 function aladhanSource(masjid: MasjidConfig): AladhanSource {
-  return { address: masjid.address, methodId: masjid.calcMethodId };
+  return {
+    address: masjid.address,
+    methodId: masjid.calcMethodId,
+    timezone: masjid.timezone,
+    latitude: masjid.latitude,
+    longitude: masjid.longitude,
+  };
 }
 
 interface PrayerData {

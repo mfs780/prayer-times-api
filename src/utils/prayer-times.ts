@@ -1,3 +1,5 @@
+import { buildLocalEntry, isLocallySupportedMethod } from '@/lib/local-prayer-times';
+import { geocodeAddress } from '@/lib/geocode';
 import { 
   createDateFromAladhan, 
   formatTime12Hour, 
@@ -322,9 +324,64 @@ export function formatTo12Hour(time24: string, date?: Date): string {
 export interface AladhanSource {
   address: string;
   methodId: number;
+  /** Needed for the local fallback; without it the fallback is skipped. */
+  timezone?: string;
+  latitude?: number;
+  longitude?: number;
 }
 
-export function getPrayerTimesAPI(
+/**
+ * Fetch a date range from Aladhan, falling back to a local calculation when
+ * Aladhan fails (it returned HTTP 500 for every calendar endpoint in Dec 2026).
+ */
+export async function getPrayerTimesAPI(
+  start: string,
+  end: string,
+  source: AladhanSource,
+): Promise<PrayerTimesResponse | null> {
+  const remote = await fetchAladhanRange(start, end, source);
+  if (remote?.code === 200 && Array.isArray(remote.data) && remote.data.length > 0) return remote;
+
+  const local = await computeLocalRange(start, end, source);
+  if (local) {
+    console.warn(`[getPrayerTimesAPI] Aladhan unavailable; served ${start} to ${end} from local calculation`);
+    return local;
+  }
+  return remote;
+}
+
+async function computeLocalRange(
+  start: string,
+  end: string,
+  source: AladhanSource,
+): Promise<PrayerTimesResponse | null> {
+  try {
+    if (!source.timezone || !isLocallySupportedMethod(source.methodId)) return null;
+    const coords = typeof source.latitude === 'number' && typeof source.longitude === 'number'
+      ? { latitude: source.latitude, longitude: source.longitude }
+      : await geocodeAddress(source.address);
+    if (!coords) return null;
+
+    const data: DailyEntry[] = [];
+    const [sd, sm, sy] = start.split('-').map(Number);
+    const [ed, em, ey] = end.split('-').map(Number);
+    const endUtc = Date.UTC(ey, em - 1, ed);
+    for (let t = Date.UTC(sy, sm - 1, sd); t <= endUtc; t += 86400000) {
+      const d = new Date(t);
+      data.push(buildLocalEntry(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), {
+        ...coords,
+        timeZone: source.timezone,
+        methodId: source.methodId,
+      }));
+    }
+    return { code: 200, status: 'OK', data };
+  } catch (error) {
+    console.error('[getPrayerTimesAPI] Local fallback failed:', error);
+    return null;
+  }
+}
+
+function fetchAladhanRange(
   start: string,
   end: string,
   source: AladhanSource,

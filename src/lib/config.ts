@@ -13,6 +13,9 @@ export interface MasjidConfig {
   calcMethodId: number;
   calcMethodLabel: string;
   iqamaRules: MasjidIqamaRules;
+  /** Optional coordinates, used for the local calculation fallback when Aladhan is down. */
+  latitude?: number;
+  longitude?: number;
 }
 
 // Backward-compat default tenant — callers who hit the service with no `config`
@@ -24,6 +27,8 @@ export const DEFAULT_MASJID_CONFIG: MasjidConfig = {
   timezone: 'America/Los_Angeles',
   calcMethodId: 2,
   calcMethodLabel: 'ISNA',
+  latitude: 36.852003,
+  longitude: -119.746416,
   iqamaRules: {
     Fajr:    { defaultRules: { type: 'interval', interval: 15, gapTime: 10, lowerLimit: '04:45' } },
     Dhuhr:   { defaultRules: { type: 'dst', gapTime: 15, afterDST: '13:30', beforeDST: '12:30' } },
@@ -133,6 +138,12 @@ export function validateMasjidConfig(input: unknown): MasjidConfig {
   if (typeof c.calcMethodLabel !== 'string' || c.calcMethodLabel.length === 0) {
     throw new ConfigError('calcMethodLabel', 'must be a non-empty string');
   }
+  for (const [key, limit] of [['latitude', 90], ['longitude', 180]] as const) {
+    const v = c[key];
+    if (v !== undefined && (typeof v !== 'number' || !Number.isFinite(v) || Math.abs(v) > limit)) {
+      throw new ConfigError(key, `must be a number between -${limit} and ${limit}`);
+    }
+  }
   if (!c.iqamaRules || typeof c.iqamaRules !== 'object') {
     throw new ConfigError('iqamaRules', 'must be an object keyed by prayer name');
   }
@@ -153,6 +164,8 @@ export function validateMasjidConfig(input: unknown): MasjidConfig {
     calcMethodId: c.calcMethodId,
     calcMethodLabel: c.calcMethodLabel,
     iqamaRules,
+    ...(typeof c.latitude === 'number' ? { latitude: c.latitude } : {}),
+    ...(typeof c.longitude === 'number' ? { longitude: c.longitude } : {}),
   };
 }
 
